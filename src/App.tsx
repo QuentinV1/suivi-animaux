@@ -1,22 +1,33 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
   CalendarClock,
   CheckCircle2,
   Cloud,
+  Download,
   FileText,
   MessageSquarePlus,
   PawPrint,
   Pill,
   Plus,
+  RefreshCw,
   Search,
   ShieldAlert,
   Syringe,
   Users,
   Utensils,
+  WifiOff,
 } from 'lucide-react';
 import { db, deconnexionFirebase, observerAuth } from './lib/firebase';
+import {
+  applyPwaUpdate,
+  getPwaState,
+  parseInitialTabFromUrl,
+  promptNativeInstall,
+  subscribePwaState,
+  type PwaState,
+} from './lib/pwa';
 import { Pet, PetsBackup, SPECIES_LABELS } from './types/pet';
 import {
   collectUpcomingReminders,
@@ -46,15 +57,34 @@ import { CareSheetView } from './components/CareSheetView';
 import { HouseholdSettingsModal } from './components/HouseholdSettingsModal';
 import { CloudAuthModal } from './components/CloudAuthModal';
 import { FeedbackModal } from './components/FeedbackModal';
+import { PwaInstallModal } from './components/PwaInstallModal';
 
 type AppTab = 'pets' | 'reminders' | 'caresheet';
+
+interface HistorySnapshot {
+  tab: AppTab;
+  petId: string | null;
+  modal: 'pet' | 'household' | 'cloud' | 'feedback' | 'install' | null;
+}
+
+function getInitialTab(): AppTab {
+  if (typeof window === 'undefined') return 'pets';
+  return parseInitialTabFromUrl(window.location.search) || 'pets';
+}
+
+function scrollToTopInstant(): void {
+  if (typeof window !== 'undefined') {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }
+}
 
 export function App() {
   const [pets, setPets] = useState<Pet[]>(() => loadLocalPets());
   const [user, setUser] = useState<User | null>(null);
   const [cloud, setCloud] = useState<CloudState>(initialCloudState);
+  const [pwa, setPwa] = useState<PwaState>(() => getPwaState());
 
-  const [activeTab, setActiveTab] = useState<AppTab>('pets');
+  const [activeTab, setActiveTab] = useState<AppTab>(() => getInitialTab());
   const [selectedPetId, setSelectedPetId] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<PetDetailTab>('identity');
   const [careSheetPetId, setCareSheetPetId] = useState<string | null>(null);
@@ -65,8 +95,47 @@ export function App() {
   const [householdModalOpen, setHouseholdModalOpen] = useState(false);
   const [cloudModalOpen, setCloudModalOpen] = useState(false);
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
+  const [installModalOpen, setInstallModalOpen] = useState(false);
   const [inviteCodeFromUrl, setInviteCodeFromUrl] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+
+  const modalHistoryPushedRef = useRef(false);
+  const ignoreNextPopRef = useRef(false);
+
+  const navStateRef = useRef<HistorySnapshot>({
+    tab: activeTab,
+    petId: selectedPetId,
+    modal: null,
+  });
+  navStateRef.current = {
+    tab: activeTab,
+    petId: selectedPetId,
+    modal: petModalOpen
+      ? 'pet'
+      : householdModalOpen
+        ? 'household'
+        : cloudModalOpen
+          ? 'cloud'
+          : feedbackModalOpen
+            ? 'feedback'
+            : installModalOpen
+              ? 'install'
+              : null,
+  };
+
+  const pushNavEntry = useCallback((snapshot: HistorySnapshot) => {
+    if (typeof window === 'undefined') return;
+    window.history.pushState({ suiviAnimauxNav: snapshot }, '');
+  }, []);
+
+  const clearAllModals = useCallback(() => {
+    setPetModalOpen(false);
+    setEditingPet(null);
+    setHouseholdModalOpen(false);
+    setCloudModalOpen(false);
+    setFeedbackModalOpen(false);
+    setInstallModalOpen(false);
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -75,19 +144,174 @@ export function App() {
     }, 3500);
   }, []);
 
-  // Détection d'un lien d'invitation ?foyer=CODE dans l'URL
+  // Abonnement à l'état PWA (réseau, installation, mise à jour SW)
+  useEffect(() => {
+    return subscribePwaState(setPwa);
+  }, []);
+
+  // Détection des paramètres URL (?foyer=CODE, ?tab=...) + nettoyage
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    let dirty = false;
+
+    const tabFromUrl = parseInitialTabFromUrl(window.location.search);
+    if (tabFromUrl) {
+      params.delete('tab');
+      dirty = true;
+    }
+
     const foyerCode = params.get('foyer')?.trim().toUpperCase();
     if (foyerCode) {
       setInviteCodeFromUrl(foyerCode);
       setHouseholdModalOpen(true);
       params.delete('foyer');
+      dirty = true;
+    }
+
+    if (dirty) {
       const nextUrl =
         window.location.pathname + (params.toString() ? `?${params.toString()}` : '');
-      window.history.replaceState({}, '', nextUrl);
+      window.history.replaceState(
+        {
+          suiviAnimauxNav: {
+            tab: tabFromUrl || activeTab,
+            petId: null,
+            modal: foyerCode ? 'household' : null,
+          } satisfies HistorySnapshot,
+        },
+        '',
+        nextUrl
+      );
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Gestion du bouton Retour téléphone (ferme modale -> quitte fiche -> revient à Mes animaux)
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      if (ignoreNextPopRef.current) {
+        ignoreNextPopRef.current = false;
+        return;
+      }
+
+      const current = navStateRef.current;
+      const target = (event.state as { suiviAnimauxNav?: HistorySnapshot } | null)
+        ?.suiviAnimauxNav;
+
+      if (current.modal) {
+        modalHistoryPushedRef.current = false;
+        clearAllModals();
+        return;
+      }
+
+      if (target) {
+        setActiveTab(target.tab);
+        setSelectedPetId(target.petId);
+        scrollToTopInstant();
+        return;
+      }
+
+      if (current.petId) {
+        setSelectedPetId(null);
+        scrollToTopInstant();
+        return;
+      }
+
+      if (current.tab !== 'pets') {
+        setActiveTab('pets');
+        scrollToTopInstant();
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [clearAllModals]);
+
+  const navigateToTab = useCallback(
+    (nextTab: AppTab, opts?: { clearPet?: boolean }) => {
+      const clearPet = opts?.clearPet ?? false;
+      const nextPetId = clearPet ? null : selectedPetId;
+      if (nextTab !== activeTab || (clearPet && selectedPetId !== null)) {
+        pushNavEntry({ tab: nextTab, petId: nextPetId, modal: null });
+      }
+      setActiveTab(nextTab);
+      if (clearPet) setSelectedPetId(null);
+      scrollToTopInstant();
+    },
+    [activeTab, pushNavEntry, selectedPetId]
+  );
+
+  const openPetDetail = useCallback(
+    (petId: string, nextDetailTab: PetDetailTab = 'identity') => {
+      pushNavEntry({ tab: 'pets', petId, modal: null });
+      setActiveTab('pets');
+      setSelectedPetId(petId);
+      setDetailTab(nextDetailTab);
+      scrollToTopInstant();
+    },
+    [pushNavEntry]
+  );
+
+  const openModal = useCallback(
+    (modal: Exclude<HistorySnapshot['modal'], null>) => {
+      const snapshot: HistorySnapshot = { tab: activeTab, petId: selectedPetId, modal };
+      if (!navStateRef.current.modal) {
+        pushNavEntry(snapshot);
+        modalHistoryPushedRef.current = true;
+      } else if (typeof window !== 'undefined') {
+        window.history.replaceState({ suiviAnimauxNav: snapshot }, '');
+      }
+      if (modal === 'pet') setPetModalOpen(true);
+      if (modal === 'household') setHouseholdModalOpen(true);
+      if (modal === 'cloud') setCloudModalOpen(true);
+      if (modal === 'feedback') setFeedbackModalOpen(true);
+      if (modal === 'install') setInstallModalOpen(true);
+    },
+    [activeTab, pushNavEntry, selectedPetId]
+  );
+
+  const closeActiveModal = useCallback(() => {
+    clearAllModals();
+    if (modalHistoryPushedRef.current && typeof window !== 'undefined') {
+      modalHistoryPushedRef.current = false;
+      ignoreNextPopRef.current = true;
+      window.history.back();
+    }
+  }, [clearAllModals]);
+
+  const switchModal = useCallback(
+    (target: 'cloud' | 'household') => {
+      clearAllModals();
+      if (target === 'cloud') setCloudModalOpen(true);
+      if (target === 'household') setHouseholdModalOpen(true);
+      if (typeof window !== 'undefined') {
+        window.history.replaceState(
+          {
+            suiviAnimauxNav: {
+              tab: activeTab,
+              petId: selectedPetId,
+              modal: target,
+            } satisfies HistorySnapshot,
+          },
+          ''
+        );
+      }
+    },
+    [activeTab, clearAllModals, selectedPetId]
+  );
+
+  const handleInstallClick = async () => {
+    if (pwa.canInstallNative) {
+      const outcome = await promptNativeInstall();
+      if (outcome === 'unavailable') {
+        openModal('install');
+      } else if (outcome === 'accepted') {
+        showToast('Application installée sur votre appareil.');
+      }
+      return;
+    }
+    openModal('install');
+  };
 
   useEffect(() => {
     return subscribeCloudState(setCloud);
@@ -159,11 +383,26 @@ export function App() {
 
     setPets(nextList);
     saveLocalPets(nextList);
-    setPetModalOpen(false);
-    setEditingPet(null);
     if (!exists) {
+      setPetModalOpen(false);
+      setEditingPet(null);
       setSelectedPetId(saved.id);
       setDetailTab('identity');
+      if (typeof window !== 'undefined') {
+        window.history.replaceState(
+          {
+            suiviAnimauxNav: {
+              tab: 'pets',
+              petId: saved.id,
+              modal: null,
+            } satisfies HistorySnapshot,
+          },
+          ''
+        );
+      }
+      modalHistoryPushedRef.current = false;
+    } else {
+      closeActiveModal();
     }
 
     try {
@@ -208,10 +447,10 @@ export function App() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       {/* Header sticky */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/85 backdrop-blur-md print:hidden">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-teal-600 text-white shadow-xs">
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/85 pt-[env(safe-area-inset-top)] backdrop-blur-md print:hidden">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:gap-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-teal-600 text-white shadow-xs sm:h-10 sm:w-10">
               <PawPrint className="h-5 w-5" />
             </div>
             <div className="min-w-0">
@@ -225,22 +464,52 @@ export function App() {
                   </span>
                 )}
               </div>
-              <p className="truncate text-xs text-slate-500">
+              <p className="hidden truncate text-xs text-slate-500 sm:block">
                 Alimentation, carnet santé &amp; fiche de garde
               </p>
             </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {activeTab === 'pets' && !selectedPet && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingPet(null);
+                  openModal('pet');
+                }}
+                aria-label="Ajouter un animal"
+                title="Ajouter un animal"
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-teal-600 p-2 text-xs font-bold text-white shadow-xs hover:bg-teal-700 sm:px-3 sm:py-2 md:hidden"
+              >
+                <Plus className="h-4 w-4" />
+                <span className="hidden sm:inline">Ajouter</span>
+              </button>
+            )}
+
+            {!pwa.isStandalone && (pwa.canInstallNative || pwa.isIos) && (
+              <button
+                type="button"
+                onClick={() => void handleInstallClick()}
+                aria-label="Installer l'application"
+                title="Installer l'application"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 p-2 text-xs font-bold text-teal-800 transition hover:bg-teal-100 sm:px-3 sm:py-2"
+              >
+                <Download className="h-4 w-4 text-teal-700" />
+                <span className="hidden lg:inline">Installer</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setHouseholdModalOpen(true)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+              onClick={() => openModal('household')}
+              className={`inline-flex items-center gap-1.5 rounded-xl border p-2 text-xs font-bold transition sm:px-3 sm:py-2 ${
                 cloud.activeHouseholdId
                   ? 'border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
               title="Gérer le foyer partagé et les sauvegardes"
+              aria-label="Gérer le foyer partagé"
             >
               <Users className="h-4 w-4 text-teal-600" />
               <span className="hidden sm:inline">
@@ -250,13 +519,14 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => setCloudModalOpen(true)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+              onClick={() => openModal('cloud')}
+              className={`inline-flex items-center gap-1.5 rounded-xl border p-2 text-xs font-bold transition sm:px-3 sm:py-2 ${
                 user
                   ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
               title="Compte Cloud & Synchronisation"
+              aria-label="Compte Cloud et synchronisation"
             >
               <Cloud className="h-4 w-4" />
               <span className="hidden sm:inline">{user ? 'Cloud' : 'Connexion'}</span>
@@ -264,25 +534,22 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => setFeedbackModalOpen(true)}
+              onClick={() => openModal('feedback')}
               aria-label="Envoyer un feedback ou signaler un bug"
               title="Feedback / Bug"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-2 text-xs font-bold text-slate-700 hover:bg-slate-50 sm:px-2.5 sm:py-2"
             >
               <MessageSquarePlus className="h-4 w-4 text-teal-600" />
             </button>
           </div>
         </div>
 
-        {/* Navigation onglets */}
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 pb-2.5 sm:px-6">
+        {/* Navigation onglets (desktop / tablette) */}
+        <div className="mx-auto hidden max-w-6xl items-center justify-between gap-2 px-4 pb-2.5 sm:px-6 md:flex">
           <nav className="flex gap-1.5 overflow-x-auto scrollbar-none" aria-label="Navigation">
             <button
               type="button"
-              onClick={() => {
-                setActiveTab('pets');
-                setSelectedPetId(null);
-              }}
+              onClick={() => navigateToTab('pets', { clearPet: true })}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
                 activeTab === 'pets'
                   ? 'bg-teal-600 text-white shadow-xs'
@@ -295,7 +562,7 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => setActiveTab('reminders')}
+              onClick={() => navigateToTab('reminders')}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
                 activeTab === 'reminders'
                   ? 'bg-teal-600 text-white shadow-xs'
@@ -319,7 +586,7 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => setActiveTab('caresheet')}
+              onClick={() => navigateToTab('caresheet')}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
                 activeTab === 'caresheet'
                   ? 'bg-teal-600 text-white shadow-xs'
@@ -336,7 +603,7 @@ export function App() {
               type="button"
               onClick={() => {
                 setEditingPet(null);
-                setPetModalOpen(true);
+                openModal('pet');
               }}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-teal-700"
             >
@@ -347,22 +614,72 @@ export function App() {
         </div>
       </header>
 
+      {/* Bannières d'état PWA */}
+      {!pwa.isOnline && (
+        <div
+          role="status"
+          className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 print:hidden"
+        >
+          <div className="mx-auto flex max-w-6xl items-center gap-2 sm:px-2">
+            <WifiOff className="h-4 w-4 shrink-0 text-amber-700" />
+            <span>
+              Mode hors-ligne actif : vos fiches locales restent consultables et modifiables. La
+              synchronisation reprendra dès le retour du réseau.
+            </span>
+          </div>
+        </div>
+      )}
+
+      {pwa.updateAvailable && (
+        <div
+          role="status"
+          className="border-b border-teal-200 bg-teal-50 px-4 py-2 text-xs font-semibold text-teal-900 print:hidden"
+        >
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 sm:px-2">
+            <div className="flex items-center gap-2">
+              <RefreshCw className="h-4 w-4 shrink-0 text-teal-700" />
+              <span>Une nouvelle version de Suivi Animaux est prête.</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => applyPwaUpdate()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1 text-xs font-bold text-white hover:bg-teal-700"
+            >
+              Actualiser
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Contenu principal */}
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-6xl px-4 py-6 pb-24 sm:px-6 md:pb-8">
         {activeTab === 'pets' && selectedPet ? (
           <PetDetailView
             pet={selectedPet}
             initialTab={detailTab}
-            onBack={() => setSelectedPetId(null)}
+            onBack={() => {
+              const prevPetId = selectedPetId;
+              setSelectedPetId(null);
+              scrollToTopInstant();
+              if (
+                typeof window !== 'undefined' &&
+                prevPetId &&
+                (window.history.state as { suiviAnimauxNav?: HistorySnapshot } | null)
+                  ?.suiviAnimauxNav?.petId === prevPetId
+              ) {
+                ignoreNextPopRef.current = true;
+                window.history.back();
+              }
+            }}
             onEditProfile={(p) => {
               setEditingPet(p);
-              setPetModalOpen(true);
+              openModal('pet');
             }}
             onUpdatePet={(updated) => void handleSavePet(updated)}
             onDeletePet={(p) => void handleDeletePet(p)}
             onOpenCareSheet={(petId) => {
               setCareSheetPetId(petId);
-              setActiveTab('caresheet');
+              navigateToTab('caresheet');
             }}
           />
         ) : activeTab === 'pets' ? (
@@ -376,7 +693,7 @@ export function App() {
                     maxLength={80}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Rechercher un animal, une marque, un goût..."
+                    placeholder="Rechercher un animal, une marque..."
                     className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-900 placeholder-slate-400 focus:border-teal-600 focus:outline-none"
                   />
                 </div>
@@ -410,7 +727,7 @@ export function App() {
                     type="button"
                     onClick={() => {
                       setEditingPet(null);
-                      setPetModalOpen(true);
+                      openModal('pet');
                     }}
                     className="inline-flex items-center gap-2 rounded-2xl bg-teal-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-teal-700"
                   >
@@ -419,7 +736,7 @@ export function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setHouseholdModalOpen(true)}
+                    onClick={() => openModal('household')}
                     className="inline-flex items-center gap-2 rounded-2xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"
                   >
                     <Users className="h-4 w-4 text-teal-600" />
@@ -442,17 +759,13 @@ export function App() {
                   return (
                     <div
                       key={pet.id}
-                      onClick={() => {
-                        setSelectedPetId(pet.id);
-                        setDetailTab('identity');
-                      }}
+                      onClick={() => openPetDetail(pet.id, 'identity')}
                       role="button"
                       tabIndex={0}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
-                          setSelectedPetId(pet.id);
-                          setDetailTab('identity');
+                          openPetDetail(pet.id, 'identity');
                         }
                       }}
                       className="group cursor-pointer rounded-3xl border border-slate-200 bg-white p-5 shadow-2xs transition hover:-translate-y-0.5 hover:border-teal-300 hover:shadow-md"
@@ -506,7 +819,7 @@ export function App() {
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
                             <Syringe className="h-3 w-3 text-teal-600" />
-                            {pet.vaccines.length} vaccin{pet.vaccines.length > 1 ? 's' : ''}
+                            {`${pet.vaccines.length} ${pet.vaccines.length > 1 ? 'vaccins' : 'vaccin'}`}
                           </span>
                           {activeMedsCount > 0 && (
                             <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
@@ -532,9 +845,7 @@ export function App() {
           <RemindersView
             pets={pets}
             onSelectPet={(petId, tab = 'health') => {
-              setSelectedPetId(petId);
-              setDetailTab(tab);
-              setActiveTab('pets');
+              openPetDetail(petId, tab);
             }}
           />
         ) : (
@@ -546,15 +857,60 @@ export function App() {
         )}
       </main>
 
+      {/* Navigation inférieure mobile */}
+      <nav
+        aria-label="Navigation principale mobile"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200/90 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden print:hidden"
+      >
+        <div className="mx-auto grid max-w-md grid-cols-3">
+          <button
+            type="button"
+            onClick={() => navigateToTab('pets', { clearPet: true })}
+            className={`flex flex-col items-center justify-center gap-0.5 py-2.5 text-[11px] font-bold transition ${
+              activeTab === 'pets' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <PawPrint className="h-5 w-5" />
+            <span>Animaux</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigateToTab('reminders')}
+            className={`relative flex flex-col items-center justify-center gap-0.5 py-2.5 text-[11px] font-bold transition ${
+              activeTab === 'reminders' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <span className="relative inline-flex">
+              <CalendarClock className="h-5 w-5" />
+              {urgentCount > 0 && (
+                <span className="absolute -right-2.5 -top-1.5 min-w-[16px] rounded-full bg-red-600 px-1 text-center text-[10px] font-extrabold leading-4 text-white">
+                  {urgentCount > 9 ? '9+' : urgentCount}
+                </span>
+              )}
+            </span>
+            <span>Rappels</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigateToTab('caresheet')}
+            className={`flex flex-col items-center justify-center gap-0.5 py-2.5 text-[11px] font-bold transition ${
+              activeTab === 'caresheet' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <FileText className="h-5 w-5" />
+            <span>Garde</span>
+          </button>
+        </div>
+      </nav>
+
       {/* Modales */}
       <PetFormModal
         open={petModalOpen}
         initialPet={editingPet}
         onSave={(p) => void handleSavePet(p)}
-        onClose={() => {
-          setPetModalOpen(false);
-          setEditingPet(null);
-        }}
+        onClose={closeActiveModal}
       />
 
       <HouseholdSettingsModal
@@ -563,9 +919,9 @@ export function App() {
         cloudState={cloud}
         pets={pets}
         prefillCode={inviteCodeFromUrl}
-        onOpenCloudModal={() => setCloudModalOpen(true)}
+        onOpenCloudModal={() => switchModal('cloud')}
         onImportBackup={handleImportBackup}
-        onClose={() => setHouseholdModalOpen(false)}
+        onClose={closeActiveModal}
       />
 
       <CloudAuthModal
@@ -574,9 +930,9 @@ export function App() {
         cloudState={cloud}
         petsCount={pets.length}
         onForceSync={handleForceSync}
-        onOpenHousehold={() => setHouseholdModalOpen(true)}
+        onOpenHousehold={() => switchModal('household')}
         onSignOut={deconnexionFirebase}
-        onClose={() => setCloudModalOpen(false)}
+        onClose={closeActiveModal}
       />
 
       <FeedbackModal
@@ -584,11 +940,17 @@ export function App() {
         user={user}
         db={db}
         context={`tab:${activeTab}`}
-        onClose={() => setFeedbackModalOpen(false)}
+        onClose={closeActiveModal}
+      />
+
+      <PwaInstallModal
+        open={installModalOpen}
+        pwa={pwa}
+        onClose={closeActiveModal}
       />
 
       {toast && (
-        <div className="fixed bottom-4 right-4 z-40 flex items-center gap-2 rounded-2xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-lg print:hidden">
+        <div className="fixed bottom-20 right-4 z-40 flex items-center gap-2 rounded-2xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-lg md:bottom-4 print:hidden">
           <CheckCircle2 className="h-4 w-4 text-teal-400" />
           <span>{toast}</span>
         </div>

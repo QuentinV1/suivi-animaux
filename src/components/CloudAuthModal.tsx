@@ -182,7 +182,7 @@ export const CloudAuthModal: React.FC<CloudAuthModalProps> = ({
     statusLabel = 'Erreur de synchronisation';
     statusClass = 'font-semibold text-red-600';
   } else if (cloudState.initialSyncDone || cloudState.syncStatus === 'synced') {
-    statusLabel = `Synchronisé (${petsCount} animal${petsCount > 1 ? 'ux' : ''})`;
+    statusLabel = `Synchronisé (${petsCount} ${petsCount > 1 ? 'animaux' : 'animal'})`;
     statusClass = 'font-semibold text-teal-700';
   }
 
@@ -199,12 +199,13 @@ export const CloudAuthModal: React.FC<CloudAuthModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
-          <div className="flex min-w-0 items-center gap-2 text-lg font-bold text-slate-900">
+          <h2
+            id="cloud-modal-title"
+            className="flex min-w-0 items-center gap-2 text-lg font-bold text-slate-900"
+          >
             <Cloud className="h-5 w-5 shrink-0 text-teal-600" />
-            <span id="cloud-modal-title" className="truncate">
-              Compte Cloud &amp; Synchro
-            </span>
-          </div>
+            <span className="truncate">Compte Cloud &amp; Synchro</span>
+          </h2>
           <button
             type="button"
             onClick={onClose}
@@ -457,10 +458,7 @@ export const CloudAuthModal: React.FC<CloudAuthModalProps> = ({
                 <div className="flex flex-col gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenHousehold();
-                    }}
+                    onClick={onOpenHousehold}
                     className="flex w-full items-center justify-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-sm font-bold text-teal-800 hover:bg-teal-100"
                   >
                     <Users className="h-4 w-4" />

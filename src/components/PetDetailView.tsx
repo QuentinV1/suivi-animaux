@@ -352,7 +352,7 @@ export const PetDetailView: React.FC<PetDetailViewProps> = ({
         </div>
 
         {/* Onglets */}
-        <div className="mt-5 flex gap-1.5 overflow-x-auto border-t border-slate-100 pt-3 scrollbar-none">
+        <div className="mt-5 grid grid-cols-2 gap-1.5 border-t border-slate-100 pt-3 sm:flex sm:flex-wrap">
           {[
             { id: 'identity' as const, label: 'Identité & Véto', icon: Stethoscope },
             { id: 'feeding' as const, label: 'Alimentation', icon: Utensils },
@@ -366,14 +366,14 @@ export const PetDetailView: React.FC<PetDetailViewProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-bold transition sm:justify-start sm:gap-1.5 sm:px-3.5 sm:text-xs ${
                   active
                     ? 'bg-teal-600 text-white shadow-xs'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
                 }`}
               >
-                <Icon className="h-4 w-4" />
-                {item.label}
+                <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                <span>{item.label}</span>
               </button>
             );
           })}
@@ -489,6 +489,7 @@ export const PetDetailView: React.FC<PetDetailViewProps> = ({
                 min={0.05}
                 max={1500}
                 required
+                aria-label="Poids en kilogrammes"
                 value={weightVal}
                 onChange={(e) => setWeightVal(e.target.value)}
                 placeholder="Poids (kg)"
@@ -498,6 +499,7 @@ export const PetDetailView: React.FC<PetDetailViewProps> = ({
                 type="date"
                 min="1980-01-01"
                 max="2100-12-31"
+                aria-label="Date de pesée"
                 value={weightDate}
                 onChange={(e) => setWeightDate(e.target.value)}
                 className="rounded-xl border border-slate-300 px-3 py-2 text-xs sm:col-span-4"
@@ -829,10 +831,11 @@ export const PetDetailView: React.FC<PetDetailViewProps> = ({
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:col-span-2"
                 />
                 <div>
-                  <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                  <label htmlFor="vac-date" className="mb-1 block text-[11px] font-bold text-slate-600">
                     Date d&apos;injection
                   </label>
                   <input
+                    id="vac-date"
                     type="date"
                     min="1980-01-01"
                     max="2100-12-31"
@@ -842,10 +845,11 @@ export const PetDetailView: React.FC<PetDetailViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                  <label htmlFor="vac-next" className="mb-1 block text-[11px] font-bold text-slate-600">
                     Prochain rappel
                   </label>
                   <input
+                    id="vac-next"
                     type="date"
                     min="1980-01-01"
                     max="2100-12-31"
@@ -918,14 +922,14 @@ export const PetDetailView: React.FC<PetDetailViewProps> = ({
                             </span>
                           )}
                         </div>
-                        <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                           <span className="inline-flex items-center gap-1">
-                            <Calendar className="h-3 w-3" />
+                            <Calendar className="h-3 w-3 shrink-0" />
                             Fait le {formatDisplayDate(v.administeredAt)}
                           </span>
-                          {v.nextDueDate && <span>• Rappel : {formatDisplayDate(v.nextDueDate)}</span>}
-                          {v.batchNumber && <span>• Lot : {v.batchNumber}</span>}
-                        </p>
+                          {v.nextDueDate && <span>Rappel : {formatDisplayDate(v.nextDueDate)}</span>}
+                          {v.batchNumber && <span>Lot : {v.batchNumber}</span>}
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-1.5">
@@ -1017,10 +1021,11 @@ export const PetDetailView: React.FC<PetDetailViewProps> = ({
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                 />
                 <div>
-                  <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                  <label htmlFor="med-start" className="mb-1 block text-[11px] font-bold text-slate-600">
                     Date de début / prise
                   </label>
                   <input
+                    id="med-start"
                     type="date"
                     min="1980-01-01"
                     max="2100-12-31"
@@ -1030,10 +1035,11 @@ export const PetDetailView: React.FC<PetDetailViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                  <label htmlFor="med-next" className="mb-1 block text-[11px] font-bold text-slate-600">
                     Prochain renouvellement / fin
                   </label>
                   <input
+                    id="med-next"
                     type="date"
                     min="1980-01-01"
                     max="2100-12-31"
@@ -1192,14 +1198,20 @@ export const PetDetailView: React.FC<PetDetailViewProps> = ({
                     </option>
                   ))}
                 </select>
-                <input
-                  type="date"
-                  min="1980-01-01"
-                  max="2100-12-31"
-                  value={hrDate}
-                  onChange={(e) => setHrDate(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
-                />
+                <div>
+                  <label htmlFor="hr-date" className="mb-1 block text-[11px] font-bold text-slate-600">
+                    Date
+                  </label>
+                  <input
+                    id="hr-date"
+                    type="date"
+                    min="1980-01-01"
+                    max="2100-12-31"
+                    value={hrDate}
+                    onChange={(e) => setHrDate(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                  />
+                </div>
                 <input
                   type="text"
                   maxLength={80}

@@ -57,6 +57,8 @@ export const PetFormModal: React.FC<PetFormModalProps> = ({
     }
   };
 
+  const todayStr = getLocalDateStr();
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = form.name.trim();
@@ -64,6 +66,13 @@ export const PetFormModal: React.FC<PetFormModalProps> = ({
       setError("Veuillez saisir le nom de l'animal.");
       return;
     }
+
+    if (form.birthDate && form.birthDate > todayStr) {
+      setError('La date de naissance ne peut pas être dans le futur.');
+      return;
+    }
+
+    setError(null);
 
     const now = new Date().toISOString();
     const isNew = !form.id;
@@ -123,8 +132,9 @@ export const PetFormModal: React.FC<PetFormModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 space-y-5 overflow-y-auto p-5">
-          {/* Photo + Identité de base */}
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="flex-1 space-y-5 overflow-y-auto p-5">
+            {/* Photo + Identité de base */}
           <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
             <div className="flex flex-col items-center gap-2">
               {form.photoDataUrl ? (
@@ -172,7 +182,10 @@ export const PetFormModal: React.FC<PetFormModalProps> = ({
                   required
                   maxLength={80}
                   value={form.name}
-                  onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                  onChange={(e) => {
+                    if (error) setError(null);
+                    setForm((p) => ({ ...p, name: e.target.value }));
+                  }}
                   placeholder="Ex. Nala, Pixel, Cookie..."
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
                 />
@@ -241,9 +254,12 @@ export const PetFormModal: React.FC<PetFormModalProps> = ({
                 id="pet-birth"
                 type="date"
                 min="1980-01-01"
-                max="2100-12-31"
+                max={todayStr}
                 value={form.birthDate || ''}
-                onChange={(e) => setForm((p) => ({ ...p, birthDate: e.target.value || null }))}
+                onChange={(e) => {
+                  if (error) setError(null);
+                  setForm((p) => ({ ...p, birthDate: e.target.value || null }));
+                }}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
               />
             </div>
@@ -259,12 +275,13 @@ export const PetFormModal: React.FC<PetFormModalProps> = ({
                 min={0}
                 max={1500}
                 value={form.weightKg ?? ''}
-                onChange={(e) =>
+                onChange={(e) => {
+                  if (error) setError(null);
                   setForm((p) => ({
                     ...p,
                     weightKg: e.target.value === '' ? null : Number(e.target.value),
-                  }))
-                }
+                  }));
+                }}
                 placeholder="Ex. 4.5"
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
               />
@@ -388,26 +405,30 @@ export const PetFormModal: React.FC<PetFormModalProps> = ({
             </div>
           </div>
 
-          {error && (
-            <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
-              {error}
-            </p>
-          )}
+          </div>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              Annuler
-            </button>
-            <button
-              type="submit"
-              className="rounded-xl bg-teal-600 px-5 py-2 text-sm font-bold text-white shadow-sm hover:bg-teal-700"
-            >
-              {initialPet ? 'Enregistrer' : "Ajouter l'animal"}
-            </button>
+          <div className="shrink-0 space-y-2.5 border-t border-slate-200 bg-white px-5 py-3.5">
+            {error && (
+              <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+                {error}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-teal-600 px-5 py-2 text-sm font-bold text-white shadow-sm hover:bg-teal-700"
+              >
+                {initialPet ? 'Enregistrer' : "Ajouter l'animal"}
+              </button>
+            </div>
           </div>
         </form>
       </div>

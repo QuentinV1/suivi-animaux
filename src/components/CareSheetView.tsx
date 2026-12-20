@@ -152,7 +152,7 @@ export const CareSheetView: React.FC<CareSheetViewProps> = ({
           </h2>
           <p className="mt-1 text-xs opacity-90">
             Document généré le {new Date().toLocaleDateString('fr-FR')} • {effectivePets.length}{' '}
-            animal{effectivePets.length > 1 ? 'ux' : ''}
+            {effectivePets.length > 1 ? 'animaux' : 'animal'}
           </p>
         </div>
 

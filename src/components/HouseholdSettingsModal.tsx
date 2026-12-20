@@ -7,6 +7,7 @@ import {
   Cloud,
   Copy,
   Download,
+  ExternalLink,
   Link2,
   LogOut,
   Pencil,
@@ -143,7 +144,9 @@ export const HouseholdSettingsModal: React.FC<HouseholdSettingsModalProps> = ({
       setJoinCode('');
       const parts = [`Foyer « ${res.householdName} » (${res.householdId}) rejoint.`];
       if (res.addedCount > 0) {
-        parts.push(`${res.addedCount} animal${res.addedCount > 1 ? 'ux ajoutés' : ' ajouté'}.`);
+        parts.push(
+          `${res.addedCount} ${res.addedCount > 1 ? 'animaux ajoutés' : 'animal ajouté'}.`
+        );
       }
       if (res.skippedCount > 0) {
         parts.push(`${res.skippedCount} doublon${res.skippedCount > 1 ? 's ignorés' : ' ignoré'}.`);
@@ -297,16 +300,22 @@ export const HouseholdSettingsModal: React.FC<HouseholdSettingsModalProps> = ({
 
             {!user ? (
               <div className="space-y-3 rounded-xl bg-slate-50 p-3.5 text-xs text-slate-600">
+                {prefillCode && (
+                  <div className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-teal-900">
+                    Code d&apos;invitation détecté :{' '}
+                    <code className="rounded bg-white px-1.5 py-0.5 font-mono font-extrabold tracking-widest text-teal-800 ring-1 ring-teal-200">
+                      {prefillCode}
+                    </code>{' '}
+                    — connectez-vous pour rejoindre ce foyer.
+                  </div>
+                )}
                 <p>
                   Connectez-vous à votre compte Cloud pour créer un foyer ou rejoindre celui d&apos;un
                   proche et partager les fiches de vos animaux en temps réel.
                 </p>
                 <button
                   type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenCloudModal();
-                  }}
+                  onClick={onOpenCloudModal}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-700"
                 >
                   <Cloud className="h-3.5 w-3.5" />
@@ -505,7 +514,7 @@ export const HouseholdSettingsModal: React.FC<HouseholdSettingsModalProps> = ({
                         onChange={(e) => setCopyOnCreate(e.target.checked)}
                         className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
                       />
-                      Partager mes {pets.length} animal{pets.length > 1 ? 'ux actuels' : ' actuel'} dans ce foyer
+                      Partager mes {pets.length} {pets.length > 1 ? 'animaux actuels' : 'animal actuel'} dans ce foyer
                     </label>
                   )}
                 </div>
@@ -626,6 +635,43 @@ export const HouseholdSettingsModal: React.FC<HouseholdSettingsModalProps> = ({
                   className="hidden"
                 />
               </label>
+            </div>
+          </section>
+
+          {/* Mes autres applications */}
+          <section className="space-y-2.5 rounded-2xl border border-slate-200 p-4">
+            <h3 className="text-sm font-bold text-slate-900">Mes autres applications</h3>
+            <p className="text-xs text-slate-500">
+              Retrouvez toutes les autres applications hébergées sur GitHub Pages.
+            </p>
+            <div className="grid gap-2">
+              {[
+                { name: "L'Affinoir", desc: "Charcuterie, salaisons & cave d'affinage", url: 'https://quentinv1.github.io/app-charcuterie/' },
+                { name: 'Pêche France', desc: 'Réglementation, mailles, cartes & carnet de prises', url: 'https://quentinv1.github.io/app-peche/' },
+                { name: 'App Voyage', desc: "Planificateur d'itinéraire, carte & carnet de voyage", url: 'https://quentinv1.github.io/app-voyage/' },
+                { name: 'Budget Prévisionnel', desc: 'Budget du foyer, provisions & projections', url: 'https://quentinv1.github.io/budget-previsionnel/' },
+                { name: 'Cave à vin', desc: 'Stock de bouteilles, apogée & dégustations', url: 'https://quentinv1.github.io/cave-a-vin/' },
+                { name: 'Checklist Valise', desc: 'Bagages, calculateur de poids & règles IATA', url: 'https://quentinv1.github.io/checklist-valise/' },
+                { name: 'Livre de recettes', desc: 'Recettes, planning semaine & liste de courses', url: 'https://quentinv1.github.io/livre-recettes/' },
+                { name: 'Suivi Chasse', desc: 'Carnet de sorties, carte & album trophées', url: 'https://quentinv1.github.io/suivi-chasse/' },
+                { name: 'Travaux Maison', desc: 'Plan 2D/3D, courses, tâches & entretien', url: 'https://quentinv1.github.io/travaux-maison/' },
+              ].map((app) => (
+                <a
+                  key={app.url}
+                  href={app.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 transition hover:border-teal-300 hover:bg-teal-50/50"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-slate-800">{app.name}</div>
+                    <div className="truncate text-xs text-slate-500">{app.desc}</div>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-teal-700">
+                    Ouvrir <ExternalLink className="h-3.5 w-3.5" />
+                  </span>
+                </a>
+              ))}
             </div>
           </section>
         </div>

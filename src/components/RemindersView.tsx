@@ -39,7 +39,7 @@ export const RemindersView: React.FC<RemindersViewProps> = ({ pets, onSelectPet 
         onClick={() => onSelectPet(item.petId, 'health')}
         className="flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 text-left transition hover:border-teal-300 hover:shadow-xs"
       >
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
           <div
             className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
               item.category === 'vaccine'
@@ -53,26 +53,31 @@ export const RemindersView: React.FC<RemindersViewProps> = ({ pets, onSelectPet 
               <Pill className="h-5 w-5" />
             )}
           </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-bold uppercase tracking-wide text-teal-700">
-                {item.petName}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex shrink-0 rounded-md bg-teal-50 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-teal-700">
+                    {item.petName}
+                  </span>
+                  <span className="break-words text-sm font-bold leading-snug text-slate-900">
+                    {item.title}
+                  </span>
+                </div>
+                <p className="mt-0.5 break-words text-xs text-slate-500">
+                  {item.subtitle} — Échéance : {formatDisplayDate(item.dueDate)}
+                </p>
+              </div>
+              <span
+                className={`inline-flex w-fit shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${badge.cls}`}
+              >
+                {badge.text}
               </span>
-              <span className="text-slate-300">•</span>
-              <span className="truncate text-sm font-bold text-slate-900">{item.title}</span>
             </div>
-            <p className="truncate text-xs text-slate-500">
-              {item.subtitle} — Échéance : {formatDisplayDate(item.dueDate)}
-            </p>
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
-          <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${badge.cls}`}>
-            {badge.text}
-          </span>
-          <ChevronRight className="h-4 w-4 text-slate-400" />
-        </div>
+        <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
       </button>
     );
   };
